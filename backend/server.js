@@ -21,7 +21,7 @@ app.use(express.json({ limit: '25mb' })); // gambar dikirim sebagai base64, jadi
 // Izinkan dipanggil dari extension.
 app.use((req, res, next) => {
   res.set('Access-Control-Allow-Origin', '*');
-  res.set('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  res.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, ngrok-skip-browser-warning');
   if (req.method === 'OPTIONS') return res.sendStatus(204);
   next();
 });

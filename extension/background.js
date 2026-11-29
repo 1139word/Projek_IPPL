@@ -2,7 +2,12 @@
 // MOCK = true berarti tidak memanggil backend; hasil berupa contoh agar alur UI bisa dicoba tanpa server.
 // MOCK = false: gambar dikirim ke backend (folder backend/) untuk OCR + Gemini.
 const MOCK = false;
-const API_BASE = 'http://localhost:3000';
+// Alamat backend. Saat diuji di laptop sendiri bisa diganti 'http://localhost:3000'.
+// Untuk dipakai dari luar, backend di laptop dibuka lewat domain tetap ngrok (paket gratis).
+const API_BASE = 'https://magazine-reapprove-dragonfly.ngrok-free.dev';
+// ngrok paket gratis menyisipkan halaman peringatan di depan request dari browser;
+// header ini membuat ngrok langsung meneruskan request ke backend.
+const HEADER_NGROK = { 'ngrok-skip-browser-warning': '1' };
 const API_URL = API_BASE + '/api/translate';
 
 const DEFAULTS = { src: 'auto', tgt: 'en', model: 'flash-lite' };
@@ -115,7 +120,7 @@ async function sendToBackend(image, session, source = 'page') {
   try {
     const res = await fetch(API_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.token },
+      headers: { ...HEADER_NGROK, 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.token },
       body: JSON.stringify({ image, src: settings.src, tgt: settings.tgt, model: settings.model, source })
     });
     const data = await res.json();
@@ -145,7 +150,7 @@ async function sendToBackend(image, session, source = 'page') {
 // langsung tertutup, sehingga proses yang berjalan di popup ikut terhenti.
 
 async function callApi(method, path, { body, token } = {}) {
-  const headers = {};
+  const headers = { ...HEADER_NGROK };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = 'Bearer ' + token;
   const res = await fetch(API_BASE + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -264,7 +269,7 @@ async function gambarQr(orderId) {
   const session = await getSession();
   if (!session) return { ok: false, code: 'NOT_LOGGED_IN', message: PESAN_LOGIN };
   try {
-    const res = await fetch(`${API_BASE}/api/orders/${encodeURIComponent(orderId)}/qr`, { headers: { Authorization: 'Bearer ' + session.token } });
+    const res = await fetch(`${API_BASE}/api/orders/${encodeURIComponent(orderId)}/qr`, { headers: { ...HEADER_NGROK, Authorization: 'Bearer ' + session.token } });
     if (!res.ok) {
       const d = await res.json().catch(() => ({}));
       return { ok: false, message: d.message || 'Gambar QR tidak bisa diambil.' };
