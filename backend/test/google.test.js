@@ -43,3 +43,28 @@ test('Google tidak bisa dihubungi menghasilkan GOOGLE_DOWN', async () => {
 test('GOOGLE_CLIENT_ID kosong memberi pesan pengaturan yang jelas', async () => {
   await assert.rejects(verifyGoogleToken('tok', { fetchFn: fetchPalsu(), clientId: '' }), { code: 'CONFIG' });
 });
+
+// Tiga jalur berikut ditemukan belum teruji saat analisis white box verifyGoogleToken (jalur P5, P6, P7).
+function fetchCampur({ userinfoOk = true, subUserinfo = 'g-1', email = 'a@example.com' } = {}) {
+  const jawab = (status, body) => ({ ok: status < 400, status, json: async () => body });
+  return async (url) => {
+    if (url.includes('tokeninfo')) return jawab(200, { aud: CLIENT_ID, sub: 'g-1' });
+    if (!userinfoOk) return jawab(401, { error: 'invalid_request' });
+    return jawab(200, { sub: subUserinfo, email });
+  };
+}
+
+test('profil Google tidak bisa dibaca dengan token itu ditolak', async () => {
+  await assert.rejects(verifyGoogleToken('tok', { fetchFn: fetchCampur({ userinfoOk: false }), clientId: CLIENT_ID }),
+    { code: 'GOOGLE_TOKEN_INVALID', status: 401 });
+});
+
+test('sub di tokeninfo dan userinfo berbeda ditolak', async () => {
+  await assert.rejects(verifyGoogleToken('tok', { fetchFn: fetchCampur({ subUserinfo: 'g-lain' }), clientId: CLIENT_ID }),
+    { code: 'GOOGLE_TOKEN_INVALID', status: 401 });
+});
+
+test('izin email tidak diberikan ditolak', async () => {
+  await assert.rejects(verifyGoogleToken('tok', { fetchFn: fetchCampur({ email: '' }), clientId: CLIENT_ID }),
+    { code: 'GOOGLE_NO_EMAIL', status: 401 });
+});

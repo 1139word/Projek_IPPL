@@ -144,6 +144,16 @@ test('dibatalkan atau kedaluwarsa -> credit tetap; lewat 15 menit dianggap kedal
   assert.strictEqual(store2.saldo[5], 3);
 });
 
+test('belum dibayar dan belum lewat 15 menit -> pesanan tetap pending, credit tetap', async () => {
+  // Jalur ini ditemukan belum teruji saat analisis white box cekPesanan (jalur P7).
+  const store = storePalsu(), midtrans = midtransPalsu({ status: 'pending', amount: 10000 });
+  const o = await buatPesanan(user, 1, { store, midtrans, now: () => T0 });
+  const r = await cekPesanan(user, o.order_id, { store, midtrans, now: () => new Date(T0.getTime() + 5 * 60000) });
+  assert.strictEqual(r.order.status, 'pending');
+  assert.strictEqual(r.credited, undefined);
+  assert.strictEqual(store.saldo[5], 3);
+});
+
 test('pesanan milik akun lain tidak bisa dicek', async () => {
   const store = storePalsu(), midtrans = midtransPalsu();
   const o = await buatPesanan(user, 1, { store, midtrans, now: () => T0 });
