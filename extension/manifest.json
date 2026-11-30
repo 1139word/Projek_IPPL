@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2oLhm8BFZMNts5WtftOw16Ocsagz41jVGdSuqR6Z5ZrqeFXALpCs5+2CZLoD/eYlZvWHOVK9XShbV4ZD73lxdJWqRjyH/syBxk/FGx8ORLan4sE8TxQNxenzBM8IT2ulkfATeio1ug+nugkw5wh6oHkAvd3APZwJHTqR27kbSJ29/9GwWTRaZ40kL8NjatpTNVeB/w/cSzqANxBAkywNr9LLJYyTHOix44zMgerD6p5KMlQQnpDdMps4ICm7B7sd8Rym72y2XqyiDXuglF3rI0Dz5UbL0fYES8bEIkvjdoPcsh7HQrnI+ucB4ES3jCzS5n4wzpBxrVPiNZxSbFTG0wIDAQAB",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAv90jegEfmSO5ba9W28NIgmgffBfiZDHC/wAaW/rFhQMzq0azKtkcW1jjKMIX1rlF25shN5HqpQnkgmRZ0pSdIjV07zRTglELOTp8Vzgf+O7RWsnsB9kMI8sIyTTS5ZdH4jptUJfheRCgE4gdY62mOn2Mdyj2g7aOVgr6BxLGdSm8GFMO4QpcJVPADEQdNlvFvdr7YTNgsIFnwwwaDB67KHG1Jh5JR3Dn7oAXqcBnOn5FGZm7IRofzvIVM/VEElTbRzSQfXjo1KujCxdt6dcfAjaXYyi0rKspTeFWGs1MbF/I7lj7puCcn3jtkYSB8VskjlvBj2San97mmALgap0F+wIDAQAB",
   "name": "Image Translator",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Terjemahkan teks pada gambar komik langsung di halaman.",
   "permissions": ["storage", "identity", "declarativeNetRequestWithHostAccess"],
   "host_permissions": ["<all_urls>"],
