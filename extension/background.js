@@ -12,9 +12,9 @@ const API_URL = API_BASE + '/api/translate';
 
 const DEFAULTS = { src: 'auto', tgt: 'en', model: 'flash-lite' };
 // Kode model yang dikenal (sama dengan popup.js dan backend/lib/models.js) dan kode lama
-// dari versi dua model (std/adv) yang mungkin masih tersimpan di browser.
-const MODEL_IDS = ['flash-lite', 'deepseek', 'flash', 'pro'];
-const MODEL_LAMA = { std: 'flash-lite', adv: 'flash' };
+// lama (std/adv, serta DeepSeek dan Pro yang sudah dihapus) yang mungkin masih tersimpan di browser.
+const MODEL_IDS = ['flash-lite', 'flash'];
+const MODEL_LAMA = { std: 'flash-lite', adv: 'flash', deepseek: 'flash-lite', pro: 'flash' };
 function modelSah(m) {
   return MODEL_IDS.includes(m) ? m : MODEL_LAMA[m] || DEFAULTS.model;
 }
@@ -111,12 +111,42 @@ async function captureCrop(windowId, rect, dpr) {
   return bufferToBase64(await blob.arrayBuffer());
 }
 
+// Batas ukuran gambar yang dikirim ke backend, dalam karakter base64 (sekitar 2,2 MB data asli).
+// Server Vercel menolak permintaan di atas 4,5 MB, jadi gambar yang lebih besar dikecilkan dulu di sini.
+const MAKS_KIRIM = 3000000;
+
+// Kecilkan gambar besar: pertama diubah ke JPEG (biasanya sudah cukup), bila masih terlalu besar
+// ukurannya diperkecil bertahap. Posisi teks hasil OCR dihitung dalam persen ukuran gambar,
+// jadi kotak terjemahan tetap tepat walaupun gambar yang dikirim lebih kecil dari aslinya.
+async function kecilkanGambar(b64) {
+  if (b64.length <= MAKS_KIRIM) return b64;
+  const bmp = await createImageBitmap(await (await fetch('data:application/octet-stream;base64,' + b64)).blob());
+  let skala = 1;
+  for (let i = 0; i < 6; i++) {
+    const canvas = new OffscreenCanvas(Math.max(1, Math.round(bmp.width * skala)), Math.max(1, Math.round(bmp.height * skala)));
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff'; // bagian transparan (PNG) jadi putih, bukan hitam, saat diubah ke JPEG
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    const hasil = bufferToBase64(await (await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.92 })).arrayBuffer());
+    if (hasil.length <= MAKS_KIRIM) return hasil;
+    skala *= Math.sqrt(MAKS_KIRIM / hasil.length) * 0.95;
+  }
+  throw new Error('Gambar terlalu besar');
+}
+
 const PESAN_LOGIN = 'Silakan masuk dulu: klik ikon Image Translator di toolbar, lalu "Masuk dengan Google".';
 
 // Credit dicek dan dipotong oleh server (per akun, di MySQL), bukan di browser,
 // karena data di browser bisa diubah sendiri oleh pengguna.
 async function sendToBackend(image, session, source = 'page') {
   const settings = await getSettings();
+  try {
+    image = await kecilkanGambar(image);
+  } catch (e) {
+    return { ok: false, code: 'BAD_IMAGE', message: 'Gambar terlalu besar atau tidak bisa dibaca.' };
+  }
   try {
     const res = await fetch(API_URL, {
       method: 'POST',

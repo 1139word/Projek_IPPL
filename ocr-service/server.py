@@ -14,7 +14,9 @@ Menjalankan:  python server.py
 Alamat:       http://127.0.0.1:5001/ocr   (POST)   dan   /health   (GET)
 """
 import base64
+import hmac
 import json
+import os
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -24,6 +26,12 @@ import numpy as np
 from rapidocr import LangRec, ModelType, OCRVersion, RapidOCR
 
 HOST, PORT = "127.0.0.1", 5001
+# Kata sandi bersama dengan backend (variabel lingkungan OCR_TOKEN). Bila diisi, permintaan tanpa header
+# X-OCR-Token yang sama ditolak. Di laptop dibiarkan kosong (layanan hanya bisa diakses dari laptop itu sendiri).
+OCR_TOKEN = os.environ.get("OCR_TOKEN", "")
+# Folder untuk model bahasa yang diunduh (Korea/Rusia/Thai). Kosong = folder paket RapidOCR (di laptop).
+# Di Vercel folder program tidak bisa ditulisi, jadi diarahkan ke /tmp.
+FOLDER_MODEL = os.environ.get("OCR_MODEL_DIR") or ("/tmp/rapidocr-models" if os.environ.get("VERCEL") else "")
 MIN_SCORE = 0.5  # hasil OCR dengan keyakinan di bawah ini dibuang (biasanya noise)
 SKOR_SELAMATKAN = 0.1  # baris dengan skor 0.1..0.5 dicoba dibaca ulang (lihat baca_ulang)
 
@@ -54,6 +62,18 @@ MODEL_BAHASA = {
 _mesin_bahasa = {}  # kode -> (mesin, pembaca ulang); diisi saat permintaan pertama bahasa itu
 
 
+def siapkan_folder_model():
+    """RapidOCR mencari SEMUA model (deteksi + pengenal) di satu folder. Model bawaan yang ikut paket pip
+    ditautkan (symlink) ke FOLDER_MODEL, supaya yang perlu diunduh hanya model pengenal bahasa itu."""
+    import rapidocr
+    os.makedirs(FOLDER_MODEL, exist_ok=True)
+    asal = os.path.join(os.path.dirname(rapidocr.__file__), "models")
+    for nama in os.listdir(asal):
+        tujuan = os.path.join(FOLDER_MODEL, nama)
+        if not os.path.exists(tujuan):
+            os.symlink(os.path.join(asal, nama), tujuan)
+
+
 def mesin(lang):
     """Pilih (mesin OCR, pembaca ulang) menurut bahasa asal. Kode yang tidak ada di MODEL_BAHASA memakai model bawaan."""
     if lang not in MODEL_BAHASA:
@@ -64,6 +84,9 @@ def mesin(lang):
             print(f"Memuat model OCR {nama}... (pertama kali mengunduh model)")
             dasar = {"Global.log_level": "warning", "Rec.lang_type": jenis,
                      "Rec.model_type": ModelType.MOBILE, "Rec.ocr_version": OCRVersion.PPOCRV5}
+            if FOLDER_MODEL:
+                siapkan_folder_model()
+                dasar["Global.model_root_dir"] = FOLDER_MODEL
             _mesin_bahasa[lang] = (
                 RapidOCR(params={**dasar, "Global.text_score": SKOR_SELAMATKAN, "Global.use_cls": pakai_cls}),
                 RapidOCR(params={**dasar, "Global.text_score": 0.0, "Global.use_det": False, "Global.use_cls": False}),
@@ -188,17 +211,51 @@ def baca_ulang(pembaca, img, x1, y1, x2, y2):
     return terbaik
 
 
+# ---- Gambar sangat panjang (webtoon) dipotong-potong ----
+# Detektor teks memproses seluruh gambar sekaligus, sehingga memori yang dipakai naik mengikuti luas gambar
+# (diukur: halaman 844x1200 puncaknya ~350 MB, webtoon 800x6000 ~850 MB). Server gratis (Render) hanya punya
+# 512 MB RAM untuk backend + OCR, jadi gambar yang jauh lebih tinggi daripada lebarnya dibaca per potongan
+# setinggi POTONG_TINGGI piksel. Potongan saling menumpuk TUMPANG piksel supaya baris yang terpotong di batas
+# satu potongan tetap utuh di potongan sebelahnya. Baris di daerah tumpang dipilih dari potongan yang memuat
+# titik tengahnya di "wilayah sendiri" (wilayah potongan dikurangi setengah tumpang di tiap sisi), jadi tidak dobel.
+POTONG_TINGGI = 1200
+TUMPANG = 200
+
+
+def jalankan_ocr(engine, img):
+    """Deteksi + pengenalan teks. Hasil: daftar (4 titik sudut, teks, skor) dalam koordinat gambar asli."""
+    h, w = img.shape[:2]
+    if h <= POTONG_TINGGI + TUMPANG or h <= 2 * w:
+        with kunci_ocr:
+            r = engine(img)  # r.boxes = 4 titik sudut per baris, r.txts = teks, r.scores = skor
+        return [] if r.boxes is None else list(zip(r.boxes, r.txts, r.scores))
+    hasil = []
+    langkah = POTONG_TINGGI - TUMPANG
+    for atas in range(0, h - TUMPANG, langkah):
+        bawah = min(atas + POTONG_TINGGI, h)
+        # wilayah sendiri: potongan pertama mulai dari 0, potongan terakhir sampai ujung bawah gambar
+        dari = 0 if atas == 0 else atas + TUMPANG / 2
+        sampai = h if bawah >= h else bawah - TUMPANG / 2
+        with kunci_ocr:
+            r = engine(img[atas:bawah])
+        if r.boxes is not None:
+            for box, text, score in zip(r.boxes, r.txts, r.scores):
+                box = [[float(px), float(py) + atas] for px, py in box]
+                tengah = (min(p[1] for p in box) + max(p[1] for p in box)) / 2
+                if dari <= tengah < sampai:
+                    hasil.append((box, text, score))
+        if bawah >= h:
+            break
+    return hasil
+
+
 def baca_teks(img, lang="auto"):
     """Jalankan OCR. Hasil: daftar baris teks dengan kotak [x, y, lebar, tinggi] dalam piksel,
     ditambah "bubble" (kotak balon yang melingkupinya, atau None bila teks tidak di dalam balon).
     lang = bahasa asal dari extension ("ko", "ru", "th" memakai model sendiri; lainnya model bawaan)."""
     engine, pembaca = mesin(lang)
-    with kunci_ocr:
-        hasil = engine(img)  # hasil.boxes = 4 titik sudut per baris, hasil.txts = teks, hasil.scores = skor
     lines = []
-    if hasil.boxes is None:  # tidak ada teks sama sekali
-        return lines
-    for box, text, score in zip(hasil.boxes, hasil.txts, hasil.scores):
+    for box, text, score in jalankan_ocr(engine, img):
         xs = [p[0] for p in box]
         ys = [p[1] for p in box]
         x, y = float(min(xs)), float(min(ys))
@@ -216,6 +273,27 @@ def baca_teks(img, lang="auto"):
             "score": round(float(score), 3),
         })
     return cari_balon(img, lines)
+
+
+def proses_ocr(data: bytes, token: str = ""):
+    """Proses satu permintaan /ocr (badan JSON {image, lang}). Hasil: (status HTTP, isi jawaban).
+    Dipakai oleh server lokal di bawah dan oleh app.py (Vercel)."""
+    if OCR_TOKEN and not hmac.compare_digest(token, OCR_TOKEN):
+        return 403, {"message": "Token OCR salah"}
+    try:
+        body = json.loads(data or b"{}")
+        mulai = time.time()
+        img = decode_gambar(body["image"])
+        h, w = img.shape[:2]
+        lines = baca_teks(img, str(body.get("lang") or "auto"))
+        ms = int((time.time() - mulai) * 1000)
+        print(f"OCR {w}x{h}: {len(lines)} baris, {ms} ms")
+        return 200, {"width": w, "height": h, "lines": lines, "ms": ms}
+    except (KeyError, ValueError) as e:
+        return 400, {"message": str(e) or "Permintaan tidak valid"}
+    except Exception as e:  # jangan sampai server mati karena satu gambar bermasalah
+        print("Error OCR:", repr(e))
+        return 500, {"message": "OCR gagal: " + str(e)}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -239,21 +317,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path != "/ocr":
             return self._kirim(404, {"message": "Tidak ditemukan"})
-        try:
-            panjang = int(self.headers.get("Content-Length", 0))
-            body = json.loads(self.rfile.read(panjang) or b"{}")
-            mulai = time.time()
-            img = decode_gambar(body["image"])
-            h, w = img.shape[:2]
-            lines = baca_teks(img, str(body.get("lang") or "auto"))
-            ms = int((time.time() - mulai) * 1000)
-            print(f"OCR {w}x{h}: {len(lines)} baris, {ms} ms")
-            self._kirim(200, {"width": w, "height": h, "lines": lines, "ms": ms})
-        except (KeyError, ValueError) as e:
-            self._kirim(400, {"message": str(e) or "Permintaan tidak valid"})
-        except Exception as e:  # jangan sampai server mati karena satu gambar bermasalah
-            print("Error OCR:", repr(e))
-            self._kirim(500, {"message": "OCR gagal: " + str(e)})
+        panjang = int(self.headers.get("Content-Length", 0))
+        self._kirim(*proses_ocr(self.rfile.read(panjang), self.headers.get("X-OCR-Token", "")))
 
     def log_message(self, *args):  # matikan log bawaan agar terminal rapi
         pass

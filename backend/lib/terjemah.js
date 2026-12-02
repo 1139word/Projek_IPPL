@@ -1,12 +1,8 @@
 // Menerjemahkan semua teks balon satu gambar dengan model yang dipilih pengguna (UC-04).
-// Penyedia dipilih dari models.js: Gemini (gemini.js) atau DeepSeek (deepseek.js).
-// Keduanya menerima prompt yang sama dan menjawab JSON yang sama, jadi pembacaannya juga sama.
+// Data model (nama API, model cadangan) diambil dari models.js, permintaan ke Google lewat gemini.js.
 
 const { findModel, apiName, DEFAULT_MODEL } = require('./models');
 const { mintaGemini, bacaJawaban, selamatkan, GeminiError } = require('./gemini');
-const { mintaDeepSeek } = require('./deepseek');
-
-const PENYEDIA = { gemini: mintaGemini, deepseek: mintaDeepSeek };
 
 // Jawaban kadang tidak berbentuk JSON yang sah (terpotong, kosong, atau formatnya meleset),
 // padahal permintaan yang sama berhasil bila diulang. Karena itu jawaban yang tidak terbaca diulang
@@ -15,10 +11,24 @@ const PENYEDIA = { gemini: mintaGemini, deepseek: mintaDeepSeek };
 const PERCOBAAN = 2;
 const JEDA_SIBUK_MS = 2000;
 
-async function translateTexts(texts, { src = 'auto', tgt = 'en', model = DEFAULT_MODEL, fetchFn = fetch, tunggu } = {}) {
-  const m = findModel(model);
+// Bila server Google untuk model pilihan tetap penuh setelah diulang, atau tidak menjawab
+// sampai batas waktu (GEMINI_UNREACHABLE), model cadangannya
+// (Flash-Lite <-> 3.5 Flash) dicoba sekali. Biaya keduanya sama (1 credit), jadi pengguna tidak dirugikan.
+async function translateTexts(texts, opsi = {}) {
+  const m = findModel(opsi.model || DEFAULT_MODEL);
   if (!m) throw new GeminiError('BAD_REQUEST', 'Model terjemahan tidak dikenal');
-  const minta = PENYEDIA[m.provider];
+  try {
+    return await terjemahkanDengan(m, texts, opsi);
+  } catch (e) {
+    const c = ['OVERLOADED', 'GEMINI_UNREACHABLE'].includes(e.code) && m.cadangan && findModel(m.cadangan);
+    if (!c) throw e;
+    console.log(`${m.label} gagal (${e.message}), dicoba dengan ${c.label}`);
+    return terjemahkanDengan(c, texts, opsi);
+  }
+}
+
+async function terjemahkanDengan(m, texts, { src = 'auto', tgt = 'en', fetchFn = fetch, tunggu } = {}) {
+  const minta = mintaGemini;
   const api = apiName(m);
   const jeda = tunggu || ((ms) => new Promise((r) => setTimeout(r, ms)));
 

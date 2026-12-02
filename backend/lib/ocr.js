@@ -11,9 +11,11 @@ async function runOcr(imageBase64, lang = 'auto') {
   try {
     res = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      // OCR_TOKEN: kata sandi bersama backend <-> layanan OCR. Wajib bila OCR berjalan di internet (Vercel),
+      // supaya orang lain tidak bisa memakai layanan OCR kita secara langsung. Di laptop boleh kosong.
+      headers: { 'Content-Type': 'application/json', ...(process.env.OCR_TOKEN ? { 'X-OCR-Token': process.env.OCR_TOKEN } : {}) },
       body: JSON.stringify({ image: imageBase64, lang }),
-      signal: AbortSignal.timeout(90000)
+      signal: AbortSignal.timeout(Number(process.env.OCR_TIMEOUT_MS) || 90000)
     });
   } catch (e) {
     throw new OcrError('OCR_DOWN', 'Layanan OCR belum berjalan (jalankan: python server.py di folder ocr-service)');

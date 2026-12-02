@@ -1,4 +1,4 @@
-// Alur penerjemahan satu gambar: OCR, kelompokkan per balon, terjemahkan (Gemini/DeepSeek), kotak hasil.
+// Alur penerjemahan satu gambar: OCR, kelompokkan per balon, terjemahkan (Gemini), kotak hasil.
 // Dipisah dari server.js agar bisa diuji tanpa Express.
 
 const { runOcr } = require('./ocr');

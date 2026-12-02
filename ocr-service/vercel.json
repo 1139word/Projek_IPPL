@@ -1,0 +1,7 @@
+{
+  "functions": {
+    "app.py": {
+      "excludeFiles": "{uji_ocr.py,sampel/**,hasil/**,venv/**,venv-*/**,__pycache__/**}"
+    }
+  }
+}

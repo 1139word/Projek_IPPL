@@ -18,18 +18,16 @@ function storePalsu(users) {
   };
 }
 
-test('biaya empat model: Gemini 3.1 Pro 2 credit, lainnya 1 credit', () => {
+test('biaya dua model: Gemini 3.1 Flash-Lite dan Gemini 3.5 Flash masing-masing 1 credit', () => {
   assert.strictEqual(checkCredit(akun(10), 'flash-lite'), 1);
-  assert.strictEqual(checkCredit(akun(10), 'deepseek'), 1);
-  assert.strictEqual(checkCredit(akun(10), 'flash'), 1);
-  assert.strictEqual(checkCredit(akun(10), 'pro'), 2);
-  // Semua akun boleh memakai semua model; yang membatasi hanya saldo.
-  assert.strictEqual(checkCredit(akun(2), 'pro'), 2);
+  assert.strictEqual(checkCredit(akun(1), 'flash'), 1);
 });
 
-test('kode model lama (std/adv) masih diterima dan diarahkan ke model baru', () => {
+test('kode model lama (std/adv, deepseek/pro yang sudah dihapus) masih diterima dan diarahkan ke model 1 credit', () => {
   assert.strictEqual(checkCredit(akun(10), 'std'), 1);
   assert.strictEqual(checkCredit(akun(10), 'adv'), 1);
+  assert.strictEqual(checkCredit(akun(1), 'deepseek'), 1);
+  assert.strictEqual(checkCredit(akun(1), 'pro'), 1);
 });
 
 test('asal permintaan: halaman situs dan halaman unggah boleh untuk semua akun, lainnya ditolak', () => {
@@ -41,12 +39,7 @@ test('asal permintaan: halaman situs dan halaman unggah boleh untuk semua akun, 
 
 test('credit kurang dari biaya ditolak sebelum menerjemahkan', () => {
   assert.throws(() => checkCredit(akun(0), 'flash-lite'), { code: 'NO_CREDIT', status: 402 });
-  assert.throws(() => checkCredit(akun(0), 'deepseek'), { code: 'NO_CREDIT' });
-});
-
-test('sisa 1 credit tidak cukup untuk Gemini 3.1 Pro, pesannya menyebut biayanya', () => {
-  assert.throws(() => checkCredit(akun(1), 'pro'), (e) => e.code === 'NO_CREDIT' && /butuh 2 credit, sisa 1/.test(e.message));
-  assert.strictEqual(checkCredit(akun(1), 'flash'), 1); // model 1 credit masih bisa
+  assert.throws(() => checkCredit(akun(0), 'flash'), { code: 'NO_CREDIT' });
 });
 
 test('model yang tidak dikenal ditolak', () => {
@@ -59,7 +52,7 @@ test('credit dipotong sesuai biaya model', async () => {
   const store = storePalsu(users);
   // Salinan, seperti req.user yang dibaca dari database sebelum dipotong.
   assert.strictEqual((await chargeCredit({ ...users[0] }, 'flash-lite', { store })).credit_left, 9);
-  assert.strictEqual((await chargeCredit({ ...users[1] }, 'pro', { store })).credit_left, 98);
+  assert.strictEqual((await chargeCredit({ ...users[1] }, 'flash', { store })).credit_left, 99);
   assert.strictEqual(users[0].credit_left, 9);
 });
 

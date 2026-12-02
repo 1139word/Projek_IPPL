@@ -14,14 +14,12 @@ const OPTIONS = {
   tgt: LANGS,
   model: [
     ['flash-lite', 'Gemini 3.1 Flash-Lite', '1 credit'],
-    ['deepseek', 'DeepSeek V4.1 Flash', '1 credit'],
-    ['flash', 'Gemini 3.5 Flash', '1 credit'],
-    ['pro', 'Gemini 3.1 Pro', '2 credit']
+    ['flash', 'Gemini 3.5 Flash', '1 credit']
   ]
 };
 const DEFAULTS = { src: 'auto', tgt: 'en', model: 'flash-lite' };
-// Kode lama dari versi dua model, diganti ke model baru yang paling mirip.
-const MODEL_LAMA = { std: 'flash-lite', adv: 'flash' };
+// Kode model lama (std/adv, serta DeepSeek dan Pro yang sudah dihapus), diganti ke model yang paling mirip.
+const MODEL_LAMA = { std: 'flash-lite', adv: 'flash', deepseek: 'flash-lite', pro: 'flash' };
 let state = { ...DEFAULTS };
 let savedTimer = null;
 const $ = (sel, root = document) => root.querySelector(sel);

@@ -172,11 +172,17 @@ app.post('/api/translate', requireLogin, async (req, res) => {
   }
 });
 
-const PORT = Number(process.env.PORT) || 3000;
-app.listen(PORT, () => {
-  console.log(`Backend siap di http://localhost:${PORT}`);
-  if (!process.env.GEMINI_API_KEY) console.log('Peringatan: GEMINI_API_KEY belum diisi di .env');
-  if (!process.env.DEEPSEEK_API_KEY) console.log('Catatan: DEEPSEEK_API_KEY belum diisi di .env (model DeepSeek V4.1 Flash belum bisa dipakai)');
-  if (!process.env.MIDTRANS_SERVER_KEY) console.log('Catatan: MIDTRANS_SERVER_KEY belum diisi di .env (pembelian paket credit belum bisa dipakai)');
-  if (!process.env.GOOGLE_CLIENT_ID) console.log('Peringatan: GOOGLE_CLIENT_ID belum diisi di .env (login Google belum bisa dipakai)');
-});
+// Di laptop (npm start) file ini dijalankan langsung, jadi backend membuka port sendiri.
+// Di Vercel file ini hanya di-import: Vercel memakai `app` yang diekspor di bawah sebagai fungsi,
+// sehingga app.listen tidak dijalankan.
+module.exports = app;
+
+if (require.main === module) {
+  const PORT = Number(process.env.PORT) || 3000;
+  app.listen(PORT, () => {
+    console.log(`Backend siap di http://localhost:${PORT}`);
+    if (!process.env.GEMINI_API_KEY) console.log('Peringatan: GEMINI_API_KEY belum diisi di .env');
+    if (!process.env.MIDTRANS_SERVER_KEY) console.log('Catatan: MIDTRANS_SERVER_KEY belum diisi di .env (pembelian paket credit belum bisa dipakai)');
+    if (!process.env.GOOGLE_CLIENT_ID) console.log('Peringatan: GOOGLE_CLIENT_ID belum diisi di .env (login Google belum bisa dipakai)');
+  });
+}

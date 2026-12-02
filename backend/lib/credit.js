@@ -4,7 +4,7 @@
 
 const { MODELS, findModel } = require('./models');
 
-// Biaya per gambar, diambil dari daftar model (models.js): Gemini 3.1 Pro 2 credit, lainnya 1 credit.
+// Biaya per gambar, diambil dari daftar model (models.js): saat ini semuanya 1 credit.
 const COST = Object.fromEntries(MODELS.map((m) => [m.id, m.cost]));
 
 class CreditError extends Error {

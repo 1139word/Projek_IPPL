@@ -14,7 +14,7 @@
 const MAKS_BYTE = 15 * 1024 * 1024; // sama dengan batas lama; backend menerima badan permintaan sampai 25 MB (base64)
 const JENIS = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', bmp: 'image/bmp', gif: 'image/gif' };
 // Nama model untuk keterangan di pojok kanan atas (sama dengan popup.js).
-const NAMA_MODEL = { 'flash-lite': 'Gemini 3.1 Flash-Lite', deepseek: 'DeepSeek V4.1 Flash', flash: 'Gemini 3.5 Flash', pro: 'Gemini 3.1 Pro' };
+const NAMA_MODEL = { 'flash-lite': 'Gemini 3.1 Flash-Lite', flash: 'Gemini 3.5 Flash' };
 // Kegagalan yang pasti terulang untuk gambar berikutnya: sisa antrean langsung ditandai gagal
 // tanpa memanggil server, lalu bisa diulang setelah pengguna masuk atau membeli credit.
 const HENTIKAN_ANTREAN = ['NO_CREDIT', 'NOT_LOGGED_IN'];

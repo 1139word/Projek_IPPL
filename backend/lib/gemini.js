@@ -1,5 +1,4 @@
 // Penerjemahan teks lewat Gemini API (REST, tanpa pustaka tambahan).
-// Berisi juga bagian yang dipakai bersama oleh DeepSeek (prompt, pembacaan jawaban JSON).
 // Alur lengkapnya (pilih penyedia, ulangi bila gagal) ada di terjemah.js.
 // Semua teks balon dalam satu gambar dikirim dalam SATU permintaan, supaya:
 //  - hemat kuota (1 panggilan per gambar, bukan per balon),
@@ -11,9 +10,9 @@ const LANGS = {
   de: 'German', ru: 'Russian', th: 'Thai', vi: 'Vietnamese'
 };
 
-// Error dari penyedia terjemahan (Gemini maupun DeepSeek). Nama kelasnya dipertahankan
+// Error dari penyedia terjemahan (Gemini). Nama kelasnya dipertahankan
 // karena sudah dipakai sejak awal.
-// detail = pesan asli dari Google/DeepSeek, hanya untuk log terminal backend (diagnosis),
+// detail = pesan asli dari Google, hanya untuk log terminal backend (diagnosis),
 // tidak ditampilkan ke pengguna.
 class GeminiError extends Error {
   constructor(code, message, detail) { super(message); this.code = code; if (detail) this.detail = detail; }
@@ -130,7 +129,9 @@ async function mintaGemini(texts, { src, tgt, api, fetchFn, thinking }) {
         contents: [{ role: 'user', parts: [{ text: buatPrompt(texts, src, tgt) }] }],
         generationConfig
       }),
-      signal: AbortSignal.timeout(60000)
+      // Biasanya Gemini menjawab dalam beberapa detik. Bila servernya sedang penuh, permintaan bisa
+      // menggantung lama; setelah batas ini dihentikan agar terjemah.js bisa mencoba model cadangan.
+      signal: AbortSignal.timeout(Number(process.env.GEMINI_TIMEOUT_MS) || 25000)
     });
   } catch (e) {
     throw new GeminiError('GEMINI_UNREACHABLE', 'Tidak bisa menghubungi Gemini: ' + e.message);
@@ -149,7 +150,7 @@ async function mintaGemini(texts, { src, tgt, api, fetchFn, thinking }) {
     if (res.status === 400 && /api key/i.test(msg)) throw new GeminiError('BAD_API_KEY', 'API key Gemini tidak valid', asli);
     if (res.status === 403) throw new GeminiError('ACCESS_DENIED', 'Akses Gemini ditolak untuk project/akun ini. Coba buat API key dengan akun Google lain (misalnya Gmail pribadi, bukan akun kampus)', asli);
     if (res.status === 404) throw new GeminiError('MODEL_NOT_FOUND', `Model ${api} tidak tersedia. Ganti nama model di .env`, asli);
-    // "free_tier ... limit: 0" = model ini sama sekali tidak punya kuota gratis (misalnya Gemini 3.1 Pro),
+    // "free_tier ... limit: 0" = model ini sama sekali tidak punya kuota gratis,
     // jadi menunggu tidak akan membantu; perlu billing di Google AI Studio.
     if (res.status === 429 && /free_tier/i.test(msg) && /limit:\s*0\b/.test(msg)) {
       throw new GeminiError('NEEDS_BILLING', 'Model ini tidak tersedia di kuota gratis Gemini (butuh billing di Google AI Studio). Pilih model lain', asli);
