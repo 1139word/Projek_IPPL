@@ -23,7 +23,7 @@ test('biaya dua model: Gemini 3.1 Flash-Lite dan Gemini 3.5 Flash masing-masing 
   assert.strictEqual(checkCredit(akun(1), 'flash'), 1);
 });
 
-test('kode model lama (std/adv, deepseek/pro yang sudah dihapus) masih diterima dan diarahkan ke model 1 credit', () => {
+test('kode model lama masih diterima dan diarahkan ke model 1 credit', () => {
   assert.strictEqual(checkCredit(akun(10), 'std'), 1);
   assert.strictEqual(checkCredit(akun(10), 'adv'), 1);
   assert.strictEqual(checkCredit(akun(1), 'deepseek'), 1);
