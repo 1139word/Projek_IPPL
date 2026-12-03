@@ -42,6 +42,16 @@ test('credit kurang dari biaya ditolak sebelum menerjemahkan', () => {
   assert.throws(() => checkCredit(akun(0), 'flash'), { code: 'NO_CREDIT' });
 });
 
+test('saldo masih ada tetapi kurang dari biaya model: pesannya menyebut biaya dan sisa credit', () => {
+  // Semua model saat ini 1 credit, jadi dipakai model uji 2 credit (sementara) agar cabang ini tetap teruji
+  // bila nanti ada model dengan biaya lebih dari 1 credit.
+  const { MODELS } = require('../lib/models');
+  MODELS.push({ id: 'uji-2-credit', label: 'Model uji', cost: 2, env: 'X', api: 'x' });
+  try {
+    assert.throws(() => checkCredit(akun(1), 'uji-2-credit'), (e) => e.code === 'NO_CREDIT' && /butuh 2 credit, sisa 1/.test(e.message));
+  } finally { MODELS.pop(); }
+});
+
 test('model yang tidak dikenal ditolak', () => {
   assert.throws(() => checkCredit(akun(10), 'gratis'), { code: 'BAD_REQUEST', status: 400 });
   assert.throws(() => checkCredit(akun(10), 'toString'), { code: 'BAD_REQUEST' }); // bukan model, walau ada di objek bawaan JS
