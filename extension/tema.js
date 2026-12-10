@@ -1,13 +1,4 @@
-// Tema siang dan malam (FR-36). Dimuat di <head> popup, halaman Beli Credit, dan halaman Unggah,
-// SEBELUM isi halaman digambar, supaya halaman tidak sempat berkedip dengan tema yang salah.
-//
-// Pilihan disimpan di localStorage milik extension. Semua halaman extension (popup dan tab) memakai
-// localStorage yang sama, dan localStorage bisa dibaca langsung (tidak perlu menunggu seperti
-// chrome.storage). Saat tema diganti dari popup, tab yang sedang terbuka menerima event 'storage'
-// dan ikut berganti tanpa dimuat ulang.
-//
-// Nilai: 'malam' (bawaan) atau 'siang'. Tema siang diterapkan dengan kelas "day" pada <html>;
-// warnanya diatur di popup.css (bagian .day).
+// Tema siang dan malam untuk popup, Beli Credit, dan Unggah (FR-36)
 (() => {
   const KUNCI = 'tema';
   const baca = () => { try { return localStorage.getItem(KUNCI) === 'siang' ? 'siang' : 'malam'; } catch { return 'malam'; } };
@@ -16,9 +7,10 @@
   terapkan(baca());
   addEventListener('storage', (e) => { if (e.key === KUNCI) terapkan(baca()); });
 
-  // Dipakai popup.js untuk tombol tema.
+  // Fungsi tema yang dipakai popup.js
   window.temaIT = {
     sekarang: baca,
+    // Ganti tema
     ganti() {
       const baru = baca() === 'siang' ? 'malam' : 'siang';
       try { localStorage.setItem(KUNCI, baru); } catch {}

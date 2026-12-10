@@ -1,7 +1,4 @@
-// Backend Image Translator: endpoint penerjemahan, akun (login Google), credit per akun,
-// dan pembelian paket credit lewat QRIS Midtrans.
-//
-// Menjalankan:  npm start   (membaca konfigurasi dari file .env)
+// Server backend: akun, credit, pembelian, dan penerjemahan (UC-01, UC-02, UC-07, UC-08, UC-09, UC-10)
 
 const express = require('express');
 const { translateImage } = require('./lib/pipeline');
@@ -16,9 +13,9 @@ const { orderStore } = require('./lib/order-store');
 const midtrans = require('./lib/midtrans');
 
 const app = express();
-app.use(express.json({ limit: '25mb' })); // gambar dikirim sebagai base64, jadi ukurannya bisa besar
+app.use(express.json({ limit: '25mb' }));
 
-// Izinkan dipanggil dari extension.
+// Izin akses dari extension (CORS)
 app.use((req, res, next) => {
   res.set('Access-Control-Allow-Origin', '*');
   res.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, ngrok-skip-browser-warning');
@@ -28,16 +25,14 @@ app.use((req, res, next) => {
 
 app.get('/health', (req, res) => res.json({ ok: true }));
 
-// ---- Akun ----
-
-// Header "Authorization: Bearer <token sesi>" -> token sesi.
+// Ambil token sesi dari header
 function bearerToken(req) {
   const h = req.get('Authorization') || '';
   return h.startsWith('Bearer ') ? h.slice(7) : null;
 }
 
+// Kirim jawaban gagal
 function kirimGagal(res, e) {
-  // Error MySQL (misalnya server mati) tidak membawa status sendiri.
   const dariDb = typeof e.code === 'string' && (e.code.startsWith('ER_') || e.code === 'ECONNREFUSED');
   const code = dariDb ? 'DB_ERROR' : e.code || 'ERROR';
   const message = dariDb ? 'Database tidak bisa diakses (cek MySQL dan backend/.env)' : e.message;
@@ -45,7 +40,7 @@ function kirimGagal(res, e) {
   res.status(e.status || 500).json({ code, message });
 }
 
-// Middleware: hanya meneruskan permintaan yang membawa token sesi sah. Pengguna disimpan di req.user.
+// Wajib login
 async function requireLogin(req, res, next) {
   try {
     const user = await userFromSession(bearerToken(req), { store: userStore });
@@ -57,7 +52,7 @@ async function requireLogin(req, res, next) {
   }
 }
 
-// UC-10 Login (UC-09 Registrasi otomatis pada login pertama).
+// Login Google (UC-09, UC-10)
 app.post('/api/auth/google', async (req, res) => {
   try {
     const hasil = await loginWithGoogle((req.body || {}).accessToken, { store: userStore, verifyGoogleToken });
@@ -68,9 +63,7 @@ app.post('/api/auth/google', async (req, res) => {
   }
 });
 
-// UC-02 Melihat credit: data akun untuk popup.
-// Bila ada pesanan yang belum selesai, statusnya dicek dulu. Jadi pengguna yang sudah membayar
-// tetapi menutup halaman pembayaran terlalu cepat tetap mendapat credit-nya saat membuka popup.
+// Data akun dan saldo credit (UC-02)
 app.get('/api/me', requireLogin, async (req, res) => {
   let user = req.user;
   try {
@@ -84,12 +77,12 @@ app.get('/api/me', requireLogin, async (req, res) => {
     }
     if (bertambah) user = await userFromSession(bearerToken(req), { store: userStore });
   } catch (e) {
-    console.log(`Cek pesanan gagal: ${e.message}`); // popup tetap mendapat data akun
+    console.log(`Cek pesanan gagal: ${e.message}`);
   }
   res.json(publicUser(user));
 });
 
-// UC-07 Melihat Paket Credit: daftar paket yang dijual. Tidak perlu login.
+// Daftar paket credit (UC-07)
 app.get('/api/packages', async (req, res) => {
   try {
     res.json({ packages: await daftarPaket({ store: orderStore }) });
@@ -98,6 +91,7 @@ app.get('/api/packages', async (req, res) => {
   }
 });
 
+// Logout
 app.post('/api/auth/logout', async (req, res) => {
   try {
     await logout(bearerToken(req), { store: userStore });
@@ -107,11 +101,9 @@ app.post('/api/auth/logout', async (req, res) => {
   }
 });
 
-// ---- Membeli Paket Credit (UC-08) ----
 const depsPembelian = { store: orderStore, midtrans };
 
-// Membuat pesanan QRIS untuk paket yang dipilih (atau memakai pesanan paket itu yang masih menunggu pembayaran).
-// Isi permintaan: { "packageId": 1 }
+// Buat pesanan QRIS (UC-08)
 app.post('/api/orders', requireLogin, async (req, res) => {
   try {
     const order = await buatPesanan(req.user, (req.body || {}).packageId, depsPembelian);
@@ -122,7 +114,7 @@ app.post('/api/orders', requireLogin, async (req, res) => {
   }
 });
 
-// Status pesanan. Backend bertanya langsung ke Midtrans; bila lunas, credit ditambahkan di sini.
+// Cek status pesanan (UC-08)
 app.get('/api/orders/:id', requireLogin, async (req, res) => {
   try {
     const { order, credited } = await cekPesanan(req.user, req.params.id, depsPembelian);
@@ -134,8 +126,7 @@ app.get('/api/orders/:id', requireLogin, async (req, res) => {
   }
 });
 
-// Gambar QR pesanan. Diambil backend dari Midtrans lalu diteruskan, supaya extension
-// tidak perlu menghubungi Midtrans sendiri.
+// Ambil gambar QR (UC-08)
 app.get('/api/orders/:id/qr', requireLogin, async (req, res) => {
   try {
     const order = await orderStore.findOrder(req.params.id);
@@ -147,9 +138,7 @@ app.get('/api/orders/:id/qr', requireLogin, async (req, res) => {
   }
 });
 
-// ---- Penerjemahan (UC-01) ----
-
-// Wajib login. Credit dicek sebelum OCR, lalu dipotong hanya bila terjemahan berhasil.
+// Terjemahkan gambar (UC-01)
 app.post('/api/translate', requireLogin, async (req, res) => {
   const { image, src, tgt, source = 'page' } = req.body || {};
   const model = (req.body && req.body.model) || DEFAULT_MODEL;
@@ -159,11 +148,9 @@ app.post('/api/translate', requireLogin, async (req, res) => {
     const user = await chargeCredit(req.user, model, { store: userStore });
     const m = result.meta;
     console.log(`OK  ${m.balloons} balon (sfx ${m.sfx}, watermark ${m.watermark}) | OCR ${m.ocrMs} ms (proses ${m.ocrProcessMs ?? '?'} ms) | ${labelModel(model)} ${m.translateMs} ms | ${src || 'auto'}->${tgt}${source === 'upload' ? ' (Unggah)' : ''} | ${user.email} sisa ${user.credit_left}`);
-    // LOG_DETAIL=1 di .env: tampilkan setiap balon (jenis, teks hasil OCR, terjemahan) untuk diagnosis.
     if (process.env.LOG_DETAIL === '1') {
       for (const r of result.regions) console.log(`    [${r.type}] ${r.original}  =>  ${r.text}`);
     }
-    // Sisa credit ikut dikirim supaya popup langsung diperbarui tanpa memanggil /api/me.
     res.json({ ...result, credit: publicUser(user).credit });
   } catch (e) {
     const status = e.status || (e.code === 'BAD_IMAGE' ? 400 : 502);
@@ -172,9 +159,6 @@ app.post('/api/translate', requireLogin, async (req, res) => {
   }
 });
 
-// Di laptop (npm start) file ini dijalankan langsung, jadi backend membuka port sendiri.
-// Di Vercel file ini hanya di-import: Vercel memakai `app` yang diekspor di bawah sebagai fungsi,
-// sehingga app.listen tidak dijalankan.
 module.exports = app;
 
 if (require.main === module) {

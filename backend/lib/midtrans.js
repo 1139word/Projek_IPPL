@@ -1,8 +1,4 @@
-// Komunikasi dengan Midtrans (payment gateway) lewat Core API, khusus pembayaran QRIS.
-// Hanya backend yang memegang Server Key. Extension tidak pernah menghubungi Midtrans langsung,
-// dan credit hanya ditambahkan dari jawaban Midtrans yang diminta backend sendiri (NFR-20).
-//
-// Mode Sandbox (uji coba, tanpa uang sungguhan) dipakai selama MIDTRANS_PRODUCTION bukan "1".
+// Komunikasi dengan Midtrans untuk QRIS (UC-08)
 
 const SANDBOX = 'https://api.sandbox.midtrans.com';
 const PRODUCTION = 'https://api.midtrans.com';
@@ -11,13 +7,14 @@ class MidtransError extends Error {
   constructor(code, message, status) { super(message); this.code = code; this.status = status; }
 }
 
+// Baca konfigurasi
 function konfigurasi() {
   const serverKey = process.env.MIDTRANS_SERVER_KEY;
   if (!serverKey) throw new MidtransError('CONFIG', 'MIDTRANS_SERVER_KEY belum diisi di backend/.env', 500);
   return { serverKey, base: process.env.MIDTRANS_PRODUCTION === '1' ? PRODUCTION : SANDBOX };
 }
 
-// Midtrans memakai Basic Auth: Server Key sebagai username, password kosong.
+// Panggil API Midtrans
 async function panggil(method, path, body, { fetchFn = fetch } = {}) {
   const { serverKey, base } = konfigurasi();
   let res;
@@ -42,7 +39,7 @@ async function panggil(method, path, body, { fetchFn = fetch } = {}) {
   return data;
 }
 
-// Membuat transaksi QRIS. Hasil: { qrUrl, qrString } atau error bila Midtrans menolak.
+// Buat transaksi QRIS
 async function chargeQris({ orderId, amount, minutes }, opts) {
   const data = await panggil('POST', '/v2/charge', {
     payment_type: 'qris',
@@ -57,8 +54,7 @@ async function chargeQris({ orderId, amount, minutes }, opts) {
   return { qrUrl: qr ? qr.url : null, qrString: data.qr_string || null };
 }
 
-// Menanyakan status transaksi ke Midtrans. Hasil: { status, amount } dengan status salah satu:
-// 'paid' | 'pending' | 'expired' | 'failed' | 'notfound'.
+// Cek status transaksi
 async function cekStatus(orderId, opts) {
   const data = await panggil('GET', `/v2/${encodeURIComponent(orderId)}/status`, null, opts);
   if (data.status_code === '404') return { status: 'notfound', amount: null };
@@ -66,11 +62,11 @@ async function cekStatus(orderId, opts) {
   const status = s === 'settlement' || (s === 'capture' && data.fraud_status !== 'deny') ? 'paid'
     : s === 'pending' ? 'pending'
     : s === 'expire' ? 'expired'
-    : 'failed'; // cancel, deny, failure, refund, dll.
+    : 'failed';
   return { status, amount: Number(data.gross_amount) };
 }
 
-// Gambar QR (PNG) dari Midtrans, diteruskan backend ke halaman pembayaran.
+// Ambil gambar QR
 async function ambilGambarQr(url, { fetchFn = fetch } = {}) {
   const { base } = konfigurasi();
   if (!String(url).startsWith(base + '/')) throw new MidtransError('BAD_QR', 'Alamat QR tidak dikenal', 400);

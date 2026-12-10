@@ -1,14 +1,10 @@
-// Popup pengaturan. Setiap pilihan langsung disimpan (tanpa tombol Simpan)
-// dan dipakai pada terjemahan berikutnya karena background membaca chrome.storage.sync.
-// Tampilan: popup utama, credit habis, dan daftar paket credit.
+// Popup pengaturan extension (UC-02, UC-04, UC-06, UC-07, UC-08)
 const LANGS = [
   ['ja', 'Jepang'], ['en', 'Inggris'], ['id', 'Indonesia'], ['ko', 'Korea'],
   ['zh-CN', 'Mandarin (Sederhana)'], ['zh-TW', 'Mandarin (Tradisional)'],
   ['es', 'Spanyol'], ['fr', 'Prancis'], ['de', 'Jerman'],
   ['ru', 'Rusia'], ['th', 'Thailand'], ['vi', 'Vietnam']
 ];
-// model: [kode, nama, biaya]. Semua akun boleh memakai semua model.
-// Harus sama dengan backend/lib/models.js (backend yang menentukan biaya sebenarnya).
 const OPTIONS = {
   src: [['auto', 'Deteksi otomatis']].concat(LANGS),
   tgt: LANGS,
@@ -18,41 +14,39 @@ const OPTIONS = {
   ]
 };
 const DEFAULTS = { src: 'auto', tgt: 'en', model: 'flash-lite' };
-// Kode model lama (std/adv, serta DeepSeek dan Pro yang sudah dihapus), diganti ke model yang paling mirip.
 const MODEL_LAMA = { std: 'flash-lite', adv: 'flash', deepseek: 'flash-lite', pro: 'flash' };
 let state = { ...DEFAULTS };
 let savedTimer = null;
 const $ = (sel, root = document) => root.querySelector(sel);
 
-// ---- Pindah tampilan (login / utama / credit habis / paket credit) ----
+// Pindah tampilan popup
 function show(view) {
   for (const id of ['vLogin', 'vMain', 'vHabis', 'vPaket']) $('#' + id).hidden = id !== view;
-  // Tombol "Beli credit" di kartu saldo hanya di layar utama; layar lain sudah punya tombolnya sendiri.
   $('#btnBeliSaldo').hidden = view !== 'vMain';
   $('#msg').textContent = '';
 }
 
-// ---- Credit (UC-02) ----
-// c = credit dari server: { left }. Saldo tidak punya kuota dan tidak direset,
-// jadi yang ditampilkan hanya jumlahnya.
+// Tampilkan saldo credit (UC-02)
 function renderCredit(c) {
   if (!c) return;
   $('#creditText').textContent = `${c.left} credit`;
   $('#creditText').classList.toggle('zero', c.left === 0);
   if (c.left === 0) { if (!$('#vMain').hidden) show('vHabis'); }
-  else if (!$('#vHabis').hidden) show('vMain'); // baru saja membeli credit
+  else if (!$('#vHabis').hidden) show('vMain');
 }
 
-// ---- Dropdown pengaturan ----
+// Nama pilihan dropdown
 function labelOf(key, value) {
   const o = OPTIONS[key].find((x) => x[0] === value);
   return o ? o[1] : value;
 }
+// Tutup semua dropdown
 function closeAll() {
   document.querySelectorAll('.dd').forEach((d) => (d.hidden = true));
   document.querySelectorAll('.sel').forEach((s) => s.classList.remove('open'));
   document.querySelectorAll('.caret').forEach((c) => (c.textContent = '▾'));
 }
+// Gambar isi dropdown
 function render() {
   document.querySelectorAll('.wrap').forEach((wrap) => {
     const key = wrap.dataset.key;
@@ -75,6 +69,7 @@ function render() {
     }
   });
 }
+// Simpan pilihan pengguna
 function choose(key, value) {
   closeAll();
   $('#msg').textContent = '';
@@ -105,12 +100,9 @@ document.querySelectorAll('.wrap').forEach((wrap) => {
 });
 document.addEventListener('click', closeAll);
 
-// ---- Akun Google ----
-// Login dan logout dikerjakan background (lihat background.js). Popup hanya menampilkan
-// isi 'session' di chrome.storage.local dan ikut berubah saat isinya berubah.
-// Belum login: hanya layar "Masuk untuk menerjemahkan". Sudah login: credit dan pengaturan.
 const AVATAR_DEFAULT = $('#av').innerHTML;
 
+// Tampilkan akun yang login
 function renderAkun(session) {
   const user = session && session.user;
   const av = $('#av');
@@ -118,7 +110,6 @@ function renderAkun(session) {
   $('#tglRow').hidden = !user;
   $('#creditBox').hidden = !user;
   if (user) {
-    // Baru dibuka atau baru saja login: tampilkan pengaturan (renderCredit bisa menggantinya dengan "credit habis").
     if (!['vMain', 'vHabis', 'vPaket'].some((id) => !$('#' + id).hidden)) show('vMain');
     renderCredit(user.credit);
     $('#akunEmail').textContent = user.email;
@@ -128,7 +119,7 @@ function renderAkun(session) {
       const img = document.createElement('img');
       img.src = user.picture;
       img.alt = '';
-      img.referrerPolicy = 'no-referrer'; // foto Google kadang ditolak bila alamat asal ikut dikirim
+      img.referrerPolicy = 'no-referrer';
       av.replaceChildren(img);
     } else {
       av.innerHTML = AVATAR_DEFAULT;
@@ -155,9 +146,7 @@ $('#btnLogin').addEventListener('click', async () => {
 });
 $('#btnLogout').addEventListener('click', () => chrome.runtime.sendMessage({ type: 'logout' }));
 
-// ---- Sakelar aktif ----
-// Disimpan di chrome.storage.sync (kunci 'enabled'). content.js di semua tab ikut mendengarkan,
-// jadi tombol langsung hilang/muncul tanpa memuat ulang halaman.
+// Sakelar tombol terjemah aktif/nonaktif
 function renderTgl(on) {
   $('#tgl').classList.toggle('on', on);
   $('#tgl').setAttribute('aria-checked', String(on));
@@ -170,11 +159,10 @@ $('#tgl').addEventListener('click', () => {
 });
 chrome.storage.sync.get({ enabled: true }).then((v) => renderTgl(v.enabled !== false));
 
-// ---- Paket credit (UC-07) ----
+// Daftar paket credit (UC-07)
 const rupiah = (n) => 'Rp ' + Number(n).toLocaleString('id-ID');
 
-// Satu kartu per paket: nama, jumlah credit, harga, dan tombol Beli.
-// Harga per credit sengaja tidak ditampilkan (keputusan rancangan).
+// Kartu satu paket credit (UC-07, UC-08)
 function kartuPaket(p) {
   const card = document.createElement('div');
   card.className = 'card paket';
@@ -190,7 +178,6 @@ function kartuPaket(p) {
   beli.className = 'btn mini';
   beli.textContent = 'Beli';
   beli.setAttribute('aria-label', `Beli ${p.credits} credit seharga ${rupiah(p.price)}`);
-  // UC-08: pembayaran QRIS dibuka di tab, karena popup tertutup begitu pengguna mengklik di luar popup.
   beli.addEventListener('click', () => {
     chrome.tabs.create({ url: chrome.runtime.getURL('beli.html') + '?paket=' + encodeURIComponent(p.id) });
     window.close();
@@ -199,6 +186,7 @@ function kartuPaket(p) {
   return card;
 }
 
+// Buka layar paket credit (UC-07)
 async function bukaPaket() {
   show('vPaket');
   const res = await chrome.runtime.sendMessage({ type: 'packages' });
@@ -215,24 +203,20 @@ async function bukaPaket() {
   $('#paketList').replaceChildren(...res.packages.map(kartuPaket));
 }
 
-// ---- Tombol ----
 document.querySelectorAll('.beli').forEach((b) => b.addEventListener('click', bukaPaket));
-// UC-06: halaman unggah dibuka di tab baru karena popup terlalu kecil dan tertutup saat kehilangan fokus.
+// Buka halaman unggah (UC-06)
 $('#btnUnggah').addEventListener('click', () => {
   chrome.tabs.create({ url: chrome.runtime.getURL('unggah.html') });
   window.close();
 });
 $('#btnKembali').addEventListener('click', async () => {
-  // Kembali ke pengaturan, atau ke layar "credit habis" bila saldo masih nol.
   const { session } = await chrome.storage.local.get('session');
   show('vMain');
   renderCredit(session && session.user && session.user.credit);
 });
 $('#btnTutup').addEventListener('click', () => window.close());
 
-// ---- Tema siang/malam (FR-36) ----
-// tema.js sudah memasang tema tersimpan sebelum popup digambar. Tombol ini hanya mengganti dan
-// memperbarui keterangannya. Tab Beli Credit dan Unggah yang terbuka ikut berganti (event 'storage').
+// Tombol ganti tema (FR-36)
 function renderTema() {
   const ke = temaIT.sekarang() === 'siang' ? 'malam' : 'siang';
   $('#btnTema').title = `Ganti ke tema ${ke}`;
@@ -241,8 +225,7 @@ function renderTema() {
 $('#btnTema').addEventListener('click', () => { temaIT.ganti(); renderTema(); });
 renderTema();
 
-// ---- Muat data awal ----
-// Data tersimpan ditampilkan dulu supaya cepat, lalu background meminta data terbaru (saldo credit) ke server.
+// Muat data awal
 (async () => {
   const { session } = await chrome.storage.local.get('session');
   renderAkun(session);
@@ -250,12 +233,11 @@ renderTema();
   state = { ...DEFAULTS, ...s };
   if (!OPTIONS.model.some((o) => o[0] === state.model)) {
     state.model = MODEL_LAMA[state.model] || DEFAULTS.model;
-    chrome.storage.sync.set({ model: state.model }); // simpan kode baru agar semua tab memakai yang sama
+    chrome.storage.sync.set({ model: state.model });
   }
   render();
   chrome.runtime.sendMessage({ type: 'me' });
 })();
-// Sesi berubah saat popup terbuka (login, keluar, atau credit berkurang setelah terjemahan).
 chrome.storage.onChanged.addListener((ch, area) => {
   if (area === 'local' && ch.session) renderAkun(ch.session.newValue);
 });

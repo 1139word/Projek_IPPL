@@ -1,44 +1,42 @@
-// Halaman Beli Credit (UC-07 dan UC-08), dibuka di tab dari popup.
-// Alur: tampilkan daftar paket -> pengguna memilih paket -> minta pesanan ke backend ->
-// tampilkan QR dan hitung mundur -> tanya status setiap 3 detik.
-// Halaman ini tidak pernah memutuskan sendiri bahwa pembayaran berhasil: yang memutuskan backend,
-// setelah bertanya ke Midtrans (NFR-20). Semua permintaan lewat background.js (membawa token sesi).
+// Halaman Beli Credit (UC-07, UC-08)
 
 const $ = (sel) => document.querySelector(sel);
 const rupiah = (n) => 'Rp ' + Number(n).toLocaleString('id-ID');
 const CEK_MS = 3000;
 
-let paket = [];      // daftar paket dari server
-let dipilih = null;  // paket yang sedang dibayar
+let paket = [];
+let dipilih = null;
 let order = null;
 let timerId = null;
 let cekId = null;
-let urutan = 0;      // nomor permintaan terakhir: jawaban dari permintaan lama diabaikan
+let urutan = 0;
 
+// Pindah tampilan halaman
 function tampil(id) {
   for (const s of ['sPilih', 'sMuat', 'sQr', 'sLunas', 'sHabis', 'sGagal']) $('#' + s).hidden = s !== id;
 }
 
+// Hentikan hitung mundur dan pengecekan
 function berhenti() {
   clearInterval(timerId);
   clearTimeout(cekId);
 }
 
+// Tampilkan pesan gagal
 function gagal(pesan) {
   berhenti();
   $('#gagalNote').textContent = pesan || 'Terjadi kesalahan. Coba lagi beberapa saat lagi.';
   tampil('sGagal');
 }
 
-// Saldo saat ini, dibaca dari sesi yang disimpan background.
+// Tampilkan saldo saat ini
 async function tampilSaldo() {
   const { session } = await chrome.storage.local.get('session');
   const c = session && session.user && session.user.credit;
   $('#saldoNote').textContent = c ? `Saldo Anda saat ini ${c.left} credit.` : '';
 }
 
-// ---- Daftar paket (UC-07) ----
-// Harga per credit sengaja tidak ditampilkan (keputusan rancangan).
+// Tampilkan daftar paket (UC-07)
 function gambarPaket() {
   $('#paketList').replaceChildren(...paket.map((p) => {
     const b = document.createElement('button');
@@ -57,6 +55,7 @@ function gambarPaket() {
   }));
 }
 
+// Ambil daftar paket (UC-07)
 async function muatPaket() {
   const res = await chrome.runtime.sendMessage({ type: 'packages' });
   if (!res || !res.ok) {
@@ -65,35 +64,35 @@ async function muatPaket() {
   }
   paket = res.packages;
   gambarPaket();
-  // Dibuka dari tombol "Beli" di popup: paket itu langsung dipilih.
   const id = Number(new URLSearchParams(location.search).get('paket'));
   const awal = paket.find((p) => p.id === id);
   if (awal) pilih(awal);
 }
 
+// Pilih paket
 function pilih(p) {
   dipilih = p;
   gambarPaket();
   mulai();
 }
 
-// ---- Pembayaran (UC-08) ----
+// Hitung mundur pembayaran (UC-08)
 function hitungMundur() {
   const sisa = Math.max(0, Date.parse(order.expiresAt) - Date.now());
   const m = Math.floor(sisa / 60000), d = Math.floor((sisa % 60000) / 1000);
   $('#timer').textContent = `${String(m).padStart(2, '0')}:${String(d).padStart(2, '0')}`;
   $('#timer').classList.toggle('mepet', sisa < 60000);
-  // Waktu habis: tanya status sekali lagi (siapa tahu dibayar tepat di detik terakhir).
   if (sisa === 0) { clearInterval(timerId); cekStatus(urutan); }
 }
 
+// Buat pesanan dan tampilkan QR (UC-08)
 async function mulai() {
   if (!dipilih) return tampil('sPilih');
   berhenti();
   const no = ++urutan;
   tampil('sMuat');
   const res = await chrome.runtime.sendMessage({ type: 'order-create', packageId: dipilih.id });
-  if (no !== urutan) return; // pengguna sudah memilih paket lain
+  if (no !== urutan) return;
   if (!res || !res.ok) return gagal(res && res.message);
   order = res.order;
   $('#ringkas').textContent = `${order.credits} credit · ${rupiah(order.amount)}`;
@@ -109,6 +108,7 @@ async function mulai() {
   cekId = setTimeout(() => cekStatus(no), CEK_MS);
 }
 
+// Cek status pembayaran (UC-08)
 async function cekStatus(no) {
   clearTimeout(cekId);
   if (no !== urutan) return;
@@ -123,12 +123,12 @@ async function cekStatus(no) {
       return tampil('sHabis');
     }
   } else if (res && res.code === 'PAYMENT_MISMATCH') {
-    return gagal(res.message); // jumlah bayar tidak cocok: jangan lanjut bertanya
+    return gagal(res.message);
   }
-  // Masih menunggu, atau gangguan sementara (server/Midtrans): tanya lagi nanti.
   if (Date.now() < Date.parse(order.expiresAt) + 30000) cekId = setTimeout(() => cekStatus(no), CEK_MS);
 }
 
+// Tampilan pembayaran berhasil
 function selesai(o, user) {
   berhenti();
   urutan++;

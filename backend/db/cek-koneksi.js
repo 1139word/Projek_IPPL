@@ -1,9 +1,8 @@
-// Uji koneksi backend ke MySQL memakai akun di backend/.env.
-// Menjalankan (dari folder backend):  npm run cek-db
+// Alat uji koneksi MySQL (npm run cek-db)
 
 const { pool } = require('../lib/db');
 
-// Membandingkan DB_PASSWORD yang dipakai Node dengan yang tertulis di file .env (hanya panjangnya).
+// Bandingkan password dengan isi .env
 function cekFileEnv(pwDipakai) {
   const fs = require('fs');
   const path = require('path');
@@ -24,6 +23,7 @@ function cekFileEnv(pwDipakai) {
   }
 }
 
+// Jalankan uji koneksi
 async function main() {
   try {
     const [[info]] = await pool.query('SELECT CURRENT_USER() AS akun, DATABASE() AS db, VERSION() AS versi');
@@ -37,7 +37,6 @@ async function main() {
   } catch (e) {
     console.log(`✗ Gagal [${e.code || 'ERROR'}]: ${e.message}`);
     if (e.code === 'ER_ACCESS_DENIED_ERROR') {
-      // Tampilkan ciri password yang terbaca dari .env tanpa menampilkan isinya.
       const pw = process.env.DB_PASSWORD || '';
       console.log(`  DB_USER terbaca: "${process.env.DB_USER}", DB_PASSWORD terbaca: ${pw.length} karakter`);
       if (pw !== pw.trim()) console.log('  DB_PASSWORD diawali/diakhiri spasi. Hapus spasinya');

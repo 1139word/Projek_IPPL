@@ -1,5 +1,4 @@
-// Alur penerjemahan satu gambar: OCR, kelompokkan per balon, terjemahkan (Gemini), kotak hasil.
-// Dipisah dari server.js agar bisa diuji tanpa Express.
+// Alur terjemahan satu gambar (UC-01)
 
 const { runOcr } = require('./ocr');
 const { groupLines } = require('./group');
@@ -10,6 +9,7 @@ class PipelineError extends Error {
   constructor(code, message, status) { super(message); this.code = code; this.status = status; }
 }
 
+// OCR, kelompokkan, terjemahkan
 async function translateImage({ image, src = 'auto', tgt = 'en', model = DEFAULT_MODEL }, deps = {}) {
   const ocr = deps.runOcr || runOcr;
   const translate = deps.translateTexts || translateTexts;
@@ -27,21 +27,17 @@ async function translateImage({ image, src = 'auto', tgt = 'en', model = DEFAULT
 
   const W = hasilOcr.width, H = hasilOcr.height;
   const pecahan = (b) => [b[0] / W, b[1] / H, b[2] / W, b[3] / H].map((v) => Math.round(v * 10000) / 10000);
-  // Kotak dikirim sebagai pecahan 0..1, sehingga overlay tetap pas walau gambar ditampilkan diperkecil/diperbesar.
-  // type: 'dialog' | 'sfx' | 'watermark' (ditandai Gemini). Extension memakai ini untuk gaya tampilan.
   const regions = groups.map((g, i) => {
     const t = translations[i];
     return {
       box: pecahan(g.box),
-      // Teks di luar balon: kotak awal yang kecil; extension membesarkannya ke arah box bila perlu.
       ...(g.minBox ? { minBox: pecahan(g.minBox) } : {}),
       text: typeof t === 'string' ? t : t.text,
       type: typeof t === 'string' ? 'dialog' : t.type,
       original: g.text,
-      dark: g.dark || false // balon hitam: extension menampilkan kotak hitam berhuruf putih
+      dark: g.dark || false
     };
   });
-  // ocrMs = total menunggu OCR (termasuk pengiriman data); ocrProcessMs = waktu proses OCR di layanan Python.
   const sfx = regions.filter((r) => r.type === 'sfx').length;
   const watermark = regions.filter((r) => r.type === 'watermark').length;
   return { regions, meta: { ocrMs: t1 - t0, ocrProcessMs: hasilOcr.ms, translateMs: t2 - t1, balloons: regions.length, sfx, watermark, model, tgt } };

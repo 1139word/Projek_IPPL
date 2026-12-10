@@ -1,34 +1,19 @@
-// Halaman Unggah Gambar (UC-06 Menerjemahkan Gambar Unggahan), menggantikan fitur File Explorer.
-// Alur:
-//   1. Pengguna memilih satu atau banyak gambar, satu folder, atau menyeret file ke halaman.
-//   2. Setiap file diperiksa di sini (jenis dan ukuran) SEBELUM dikirim; yang tidak lolos ditolak dengan pesan.
-//   3. Gambar yang lolos langsung ditampilkan berurutan dari atas ke bawah.
-//   4. Gambar diterjemahkan otomatis SATU PER SATU (antrean), supaya urutan hasil sama dengan urutan baca
-//      dan layanan OCR tidak menerima banyak gambar sekaligus.
-//   5. Yang menggambar kotak terjemahan adalah content.js (dimuat juga di halaman ini). Halaman ini
-//      memintanya lewat event 'it-auto' dan menerima hasilnya lewat event 'it-hasil'.
-//   6. Gambar yang gagal tetap ada dengan pesan yang menetap dan tombol "Terjemahkan ulang".
-//      Credit hanya dipotong server bila terjemahan berhasil.
-// Semua gambar dan hasil hanya ada di memori tab ini (hilang saat tab ditutup atau dimuat ulang).
+// Halaman Unggah Gambar (UC-06 Menerjemahkan Gambar Unggahan)
 
-const MAKS_BYTE = 15 * 1024 * 1024; // sama dengan batas lama; backend menerima badan permintaan sampai 25 MB (base64)
+const MAKS_BYTE = 15 * 1024 * 1024;
 const JENIS = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', bmp: 'image/bmp', gif: 'image/gif' };
-// Nama model untuk keterangan di pojok kanan atas (sama dengan popup.js).
 const NAMA_MODEL = { 'flash-lite': 'Gemini 3.1 Flash-Lite', flash: 'Gemini 3.5 Flash' };
-// Kegagalan yang pasti terulang untuk gambar berikutnya: sisa antrean langsung ditandai gagal
-// tanpa memanggil server, lalu bisa diulang setelah pengguna masuk atau membeli credit.
 const HENTIKAN_ANTREAN = ['NO_CREDIT', 'NOT_LOGGED_IN'];
 
 const $ = (id) => document.getElementById(id);
-const items = []; // { file, el, img, statusEl, gagalEl, state: 'antre' | 'proses' | 'selesai' | 'gagal' }
+const items = [];
 const antrean = [];
 let berjalan = false;
 
-// ---- Pemeriksaan file sebelum dikirim ----
+// Periksa jenis dan ukuran file
 const ekstensi = (nama) => (/\.([^.\\/]+)$/.exec(nama) || [, ''])[1].toLowerCase();
 function periksa(file) {
   const ext = ekstensi(file.name);
-  // Jenis dilihat dari ekstensi dan dari jenis yang dilaporkan browser (bila ada).
   const jenisOk = Object.hasOwn(JENIS, ext) && (!file.type || Object.values(JENIS).includes(file.type));
   if (!jenisOk) return 'bukan gambar JPG, PNG, WEBP, BMP, atau GIF';
   if (file.size > MAKS_BYTE) return `ukurannya ${(file.size / 1048576).toFixed(1)} MB, melebihi batas 15 MB`;
@@ -36,6 +21,7 @@ function periksa(file) {
   return null;
 }
 
+// Tampilkan file yang ditolak
 function tampilkanDitolak(ditolak, bukanGambarDiFolder) {
   const baris = ditolak.map((d) => `${d.nama}: ${d.alasan}`);
   if (bukanGambarDiFolder) baris.push(`${bukanGambarDiFolder} file lain di folder itu bukan gambar dan dilewati`);
@@ -51,14 +37,13 @@ function tampilkanDitolak(ditolak, bukanGambarDiFolder) {
 }
 $('ditolakTutup').addEventListener('click', () => { $('ditolak').hidden = true; });
 
-// ---- Menambah gambar ke halaman ----
-const urut = new Intl.Collator('id', { numeric: true, sensitivity: 'base' }); // "2.png" sebelum "10.png"
+const urut = new Intl.Collator('id', { numeric: true, sensitivity: 'base' });
 
+// Tambahkan file ke antrean
 function tambahFile(fileList, { dariFolder = false } = {}) {
   let files = [...fileList];
   let bukanGambar = 0;
   if (dariFolder) {
-    // Folder biasanya berisi file lain (txt, zip): cukup dihitung, tidak ditampilkan satu per satu.
     const semua = files.length;
     files = files.filter((f) => Object.hasOwn(JENIS, ekstensi(f.name)));
     bukanGambar = semua - files.length;
@@ -78,6 +63,7 @@ function tambahFile(fileList, { dariFolder = false } = {}) {
   jalankan();
 }
 
+// Buat kartu gambar
 function buatKartu(file) {
   const el = document.createElement('figure');
   el.className = 'kartu';
@@ -101,8 +87,6 @@ function buatKartu(file) {
   $('daftar').appendChild(el);
   const it = { file, el, img, statusEl, gagalEl: null, state: 'antre' };
   setStatus(it, 'antre');
-  // Gambar langsung ditampilkan (tanpa menunggu giliran diterjemahkan). Isi file dibaca menjadi alamat
-  // data: karena alamat itulah yang nanti dikirim ke backend lewat background.js.
   it.siap = new Promise((resolve) => {
     const fr = new FileReader();
     fr.onerror = () => resolve(false);
@@ -117,14 +101,14 @@ function buatKartu(file) {
 }
 
 const TEKS_STATUS = { antre: 'Menunggu giliran', proses: 'Menerjemahkan…', selesai: 'Selesai', gagal: 'Gagal' };
+// Ubah status kartu
 function setStatus(it, state, keterangan) {
   it.state = state;
   it.statusEl.className = 'status ' + state;
   it.statusEl.textContent = keterangan || TEKS_STATUS[state];
 }
 
-// Pesan gagal menetap di atas gambar sampai pengguna menekan "Terjemahkan ulang".
-// bisaDiulang = false untuk file yang isinya memang bukan gambar: mengulang tidak akan mengubah hasilnya.
+// Tandai kartu gagal dan beri tombol ulang
 function tandaiGagal(it, pesan, bisaDiulang = true) {
   setStatus(it, 'gagal');
   if (it.gagalEl) it.gagalEl.remove();
@@ -146,24 +130,24 @@ function tandaiGagal(it, pesan, bisaDiulang = true) {
     jalankan();
   });
   if (bisaDiulang) kotak.append(teks, ulang);
-  else { kotak.append(teks); it.el.lastChild.hidden = true; } // sembunyikan ikon gambar rusak
-  it.el.insertBefore(kotak, it.el.lastChild); // di antara nama file dan gambar
+  else { kotak.append(teks); it.el.lastChild.hidden = true; }
+  it.el.insertBefore(kotak, it.el.lastChild);
   it.gagalEl = kotak;
 }
 
-// ---- Antrean: satu gambar setiap kali ----
+// Terjemahkan satu kartu
 function terjemahkan(it) {
   return new Promise((resolve) => {
     it.img.addEventListener('it-hasil', (e) => resolve(e.detail), { once: true });
-    // Tunggu satu frame supaya ukuran gambar di layar sudah final sebelum kotak terjemahan dihitung.
     requestAnimationFrame(() => it.img.dispatchEvent(new CustomEvent('it-auto', { bubbles: true })));
   });
 }
 
+// Jalankan antrean satu per satu
 async function jalankan() {
   if (berjalan) return;
   berjalan = true;
-  let henti = null; // pesan kegagalan yang menghentikan sisa antrean
+  let henti = null;
   while (antrean.length) {
     const it = antrean.shift();
     if (henti) { tandaiGagal(it, henti); perbarui(); continue; }
@@ -186,7 +170,7 @@ async function jalankan() {
   berjalan = false;
 }
 
-// ---- Ringkasan dan keterangan akun ----
+// Perbarui ringkasan halaman
 function perbarui() {
   const n = items.length;
   $('pilih').classList.toggle('lagi', n > 0);
@@ -203,6 +187,7 @@ function perbarui() {
   document.title = (sisa ? `(${selesai}/${n}) ` : '') + 'Unggah Gambar · Image Translator';
 }
 
+// Tampilkan saldo dan model
 async function tampilkanAkun() {
   const { session } = await chrome.storage.local.get('session');
   const { model } = await chrome.storage.sync.get({ model: 'flash-lite' });
@@ -214,31 +199,29 @@ async function tampilkanAkun() {
   saldo.textContent = `${session.user.credit ? session.user.credit.left : 0} credit`;
   el.append('Saldo ', saldo, ` · Model ${NAMA_MODEL[model] || NAMA_MODEL['flash-lite']}`);
 }
-// Saldo berkurang setiap terjemahan berhasil; model bisa diganti lewat popup saat halaman ini terbuka.
 chrome.storage.onChanged.addListener((ch, area) => {
   if ((area === 'local' && ch.session) || (area === 'sync' && ch.model)) tampilkanAkun();
 });
 
-// ---- Tombol, pemilih file, dan seret-lepas ----
+// Tombol, pemilih file, dan seret-lepas
 $('btnGambar').addEventListener('click', () => $('inGambar').click());
 $('btnFolder').addEventListener('click', () => $('inFolder').click());
-$('inGambar').addEventListener('change', (e) => { tambahFile(e.target.files); e.target.value = ''; }); // dikosongkan agar file yang sama bisa dipilih lagi
+$('inGambar').addEventListener('change', (e) => { tambahFile(e.target.files); e.target.value = ''; });
 $('inFolder').addEventListener('change', (e) => { tambahFile(e.target.files, { dariFolder: true }); e.target.value = ''; });
 
-let hitungSeret = 0; // dragenter/dragleave juga terpicu oleh elemen anak, jadi dihitung
+let hitungSeret = 0;
 const adaFile = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
 addEventListener('dragenter', (e) => { if (adaFile(e)) { hitungSeret++; $('pilih').classList.add('seret'); } });
 addEventListener('dragleave', (e) => { if (adaFile(e) && --hitungSeret <= 0) { hitungSeret = 0; $('pilih').classList.remove('seret'); } });
-addEventListener('dragover', (e) => { if (adaFile(e)) e.preventDefault(); }); // tanpa ini browser membuka filenya
+addEventListener('dragover', (e) => { if (adaFile(e)) e.preventDefault(); });
 addEventListener('drop', (e) => {
   if (!adaFile(e)) return;
   e.preventDefault();
   hitungSeret = 0;
   $('pilih').classList.remove('seret');
-  // Folder yang diseret muncul sebagai file tanpa jenis dan berukuran 0; untuk folder pakai tombol "Pilih folder".
   tambahFile(e.dataTransfer.files);
 });
 
 tampilkanAkun();
-chrome.runtime.sendMessage({ type: 'me' }).catch(() => {}); // minta saldo terbaru dari server
+chrome.runtime.sendMessage({ type: 'me' }).catch(() => {});
 perbarui();

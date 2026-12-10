@@ -1,8 +1,4 @@
-// Penerjemahan teks lewat Gemini API (REST, tanpa pustaka tambahan).
-// Alur lengkapnya (pilih penyedia, ulangi bila gagal) ada di terjemah.js.
-// Semua teks balon dalam satu gambar dikirim dalam SATU permintaan, supaya:
-//  - hemat kuota (1 panggilan per gambar, bukan per balon),
-//  - Gemini melihat konteks seluruh halaman sehingga terjemahannya lebih nyambung.
+// Penerjemahan lewat Gemini API (UC-01, UC-04)
 
 const LANGS = {
   auto: 'deteksi otomatis', ja: 'Japanese', en: 'English', id: 'Indonesian', ko: 'Korean',
@@ -10,14 +6,12 @@ const LANGS = {
   de: 'German', ru: 'Russian', th: 'Thai', vi: 'Vietnamese'
 };
 
-// Error dari penyedia terjemahan (Gemini). Nama kelasnya dipertahankan
-// karena sudah dipakai sejak awal.
-// detail = pesan asli dari Google, hanya untuk log terminal backend (diagnosis),
-// tidak ditampilkan ke pengguna.
+// Error dari Gemini
 class GeminiError extends Error {
   constructor(code, message, detail) { super(message); this.code = code; if (detail) this.detail = detail; }
 }
 
+// Susun prompt terjemahan
 function buatPrompt(texts, src, tgt) {
   const asal = src === 'auto' || !LANGS[src] ? 'the original language (detect it)' : LANGS[src];
   const tujuan = LANGS[tgt] || tgt;
@@ -42,12 +36,11 @@ function buatPrompt(texts, src, tgt) {
   ].join('\n');
 }
 
-// Jenis teks yang dikenali. Jenis lain (atau tidak ada) dianggap dialog, supaya tetap ditampilkan seperti biasa.
+// Jenis teks yang dikenali
 const JENIS = ['dialog', 'sfx', 'watermark'];
 const jenisSah = (t) => (JENIS.includes(t) ? t : 'dialog');
 
-// Gemini kadang membungkus JSON dengan ```json ... ```; bersihkan dulu sebelum di-parse.
-// Hasil: daftar { text, type } sesuai urutan id (null bila id itu tidak dijawab).
+// Baca jawaban JSON
 function bacaJawaban(raw, jumlah) {
   const bersih = String(raw || '').replace(/^\s*```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '');
   let data;
@@ -66,9 +59,7 @@ function bacaJawaban(raw, jumlah) {
   return hasil;
 }
 
-// Cara cadangan bila JSON utuhnya rusak (misalnya satu tanda kutip di tengah tidak di-escape):
-// ambil satu per satu objek {"id":..,"type":..,"text":..} yang masih utuh. Id yang tidak terselamatkan
-// nanti diisi teks aslinya. Mengembalikan null bila tidak ada satu pun yang terbaca.
+// Selamatkan jawaban JSON rusak
 function selamatkan(raw, jumlah) {
   const hasil = new Array(jumlah).fill(null);
   let dapat = 0;
@@ -83,8 +74,7 @@ function selamatkan(raw, jumlah) {
   return dapat ? hasil : null;
 }
 
-// Bentuk jawaban yang diwajibkan ke Gemini (structured output). Dengan skema ini Gemini dipaksa
-// mengeluarkan JSON yang sah dan sesuai bentuk, jauh lebih jarang rusak dibanding hanya diminta lewat prompt.
+// Bentuk jawaban yang diwajibkan
 const SKEMA = {
   type: 'OBJECT',
   properties: {
@@ -105,13 +95,10 @@ const SKEMA = {
   required: ['translations']
 };
 
-// Model yang menolak pengaturan thinking (HTTP 400). Dicatat supaya permintaan berikutnya
-// langsung dikirim tanpa pengaturan itu, tidak gagal dulu setiap kali.
+// Model yang menolak pengaturan thinking
 const TANPA_THINKING = new Set();
 
-// Satu panggilan ke Gemini. Mengembalikan teks jawaban mentah dan alasan berhentinya (finishReason).
-// api = nama model Gemini (misalnya gemini-3.1-flash-lite), dari models.js.
-// thinking = tingkat berpikir yang diminta ('low'), atau kosong = bawaan Google.
+// Satu permintaan ke Gemini
 async function mintaGemini(texts, { src, tgt, api, fetchFn, thinking }) {
   const pakaiThinking = Boolean(thinking) && !TANPA_THINKING.has(api);
   const generationConfig = { temperature: 0.3, responseMimeType: 'application/json', responseSchema: SKEMA };
@@ -129,8 +116,6 @@ async function mintaGemini(texts, { src, tgt, api, fetchFn, thinking }) {
         contents: [{ role: 'user', parts: [{ text: buatPrompt(texts, src, tgt) }] }],
         generationConfig
       }),
-      // Biasanya Gemini menjawab dalam beberapa detik. Bila servernya sedang penuh, permintaan bisa
-      // menggantung lama; setelah batas ini dihentikan agar terjemah.js bisa mencoba model cadangan.
       signal: AbortSignal.timeout(Number(process.env.GEMINI_TIMEOUT_MS) || 25000)
     });
   } catch (e) {
@@ -140,8 +125,6 @@ async function mintaGemini(texts, { src, tgt, api, fetchFn, thinking }) {
   if (!res.ok) {
     const msg = (body.error && body.error.message) || `HTTP ${res.status}`;
     const asli = `${api} HTTP ${res.status}: ${msg}`;
-    // Nama field thinking belum bisa dipastikan dari dokumentasi Google untuk generateContent.
-    // Bila Google menolaknya, ulangi tanpa pengaturan itu (hasilnya sama seperti sebelum ada pengaturan ini).
     if (res.status === 400 && pakaiThinking && /thinking/i.test(msg)) {
       TANPA_THINKING.add(api);
       console.log(`${api}: pengaturan thinking ditolak Google (${msg.slice(0, 150)}), dikirim ulang tanpa pengaturan itu`);
@@ -150,14 +133,10 @@ async function mintaGemini(texts, { src, tgt, api, fetchFn, thinking }) {
     if (res.status === 400 && /api key/i.test(msg)) throw new GeminiError('BAD_API_KEY', 'API key Gemini tidak valid', asli);
     if (res.status === 403) throw new GeminiError('ACCESS_DENIED', 'Akses Gemini ditolak untuk project/akun ini. Coba buat API key dengan akun Google lain (misalnya Gmail pribadi, bukan akun kampus)', asli);
     if (res.status === 404) throw new GeminiError('MODEL_NOT_FOUND', `Model ${api} tidak tersedia. Ganti nama model di .env`, asli);
-    // "free_tier ... limit: 0" = model ini sama sekali tidak punya kuota gratis,
-    // jadi menunggu tidak akan membantu; perlu billing di Google AI Studio.
     if (res.status === 429 && /free_tier/i.test(msg) && /limit:\s*0\b/.test(msg)) {
       throw new GeminiError('NEEDS_BILLING', 'Model ini tidak tersedia di kuota gratis Gemini (butuh billing di Google AI Studio). Pilih model lain', asli);
     }
     if (res.status === 429) throw new GeminiError('QUOTA', 'Kuota Gemini habis sementara, coba lagi sebentar', asli);
-    // 503 "high demand" / 500: server Google sedang penuh. Biasanya hilang sendiri dalam beberapa detik,
-    // jadi terjemah.js mengulanginya sekali.
     if (res.status === 503 || res.status === 500) throw new GeminiError('OVERLOADED', 'Server Gemini sedang sibuk, coba lagi sebentar', asli);
     throw new GeminiError('GEMINI_ERROR', 'Gemini error: ' + msg, asli);
   }
