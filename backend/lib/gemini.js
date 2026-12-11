@@ -141,6 +141,8 @@ async function mintaGemini(texts, { src, tgt, api, fetchFn, thinking }) {
     throw new GeminiError('GEMINI_ERROR', 'Gemini error: ' + msg, asli);
   }
   const cand = (body.candidates && body.candidates[0]) || {};
+  const u = body.usageMetadata || {};
+  console.log(`${api}: token masuk ${u.promptTokenCount ?? '?'}, keluar ${u.candidatesTokenCount ?? '?'}, berpikir ${u.thoughtsTokenCount ?? 0}`);
   const parts = (cand.content && cand.content.parts) || [];
   return { raw: parts.map((p) => p.text || '').join(''), finishReason: cand.finishReason || '(tidak ada)' };
 }
