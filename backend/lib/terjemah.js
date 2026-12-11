@@ -13,7 +13,7 @@ async function translateTexts(texts, opsi = {}) {
   try {
     return await terjemahkanDengan(m, texts, opsi);
   } catch (e) {
-    const c = ['OVERLOADED', 'GEMINI_UNREACHABLE'].includes(e.code) && m.cadangan && findModel(m.cadangan);
+    const c = ['OVERLOADED', 'GEMINI_UNREACHABLE', 'QUOTA'].includes(e.code) && m.cadangan && findModel(m.cadangan);
     if (!c) throw e;
     console.log(`${m.label} gagal (${e.message}), dicoba dengan ${c.label}`);
     return terjemahkanDengan(c, texts, opsi);

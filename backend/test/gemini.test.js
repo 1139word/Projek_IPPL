@@ -69,11 +69,20 @@ test('jenis watermark ikut terbaca', async () => {
   assert.deepStrictEqual(await translateTexts(['転載禁止'], { fetchFn: f }), [{ text: 'Dilarang repost', type: 'watermark' }]);
 });
 
-test('kuota habis (429) tidak diulang', async () => {
+test('kuota habis (429) di kedua model: tiap model dicoba sekali, hasil akhir QUOTA', diam(async () => {
   const f = fetchPalsu([SAH], 429);
   await assert.rejects(translateTexts(['Hello'], { fetchFn: f }), { code: 'QUOTA' });
-  assert.strictEqual(f.panggil, 1);
-});
+  assert.strictEqual(f.panggil, 2);
+}));
+
+test('kuota model pilihan habis (429): dicoba dengan model cadangan dan berhasil', diam(async () => {
+  const url = [];
+  const f = async (u) => { url.push(u); return /3\.5-flash/.test(u)
+    ? { ok: false, status: 429, json: async () => ({ error: { message: 'Quota exceeded' } }) }
+    : { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: SAH }] } }] }) }; };
+  assert.deepStrictEqual(await translateTexts(['Hello', 'World'], { model: 'flash', fetchFn: f }), HASIL);
+  assert.strictEqual(url.length, 2);
+}));
 
 test('server Gemini sibuk (503) diulang sekali setelah jeda, lalu berhasil', diam(async () => {
   let ke = 0;
